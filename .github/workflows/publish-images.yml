@@ -15,16 +15,15 @@ concurrency:
 jobs:
   publish:
     name: Publish backend, frontend, and backup images
-    runs-on: ubuntu-latest
+    # Production runs on an ARM64 Mac mini; build natively to avoid QEMU's slow Next.js cross-build.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -52,7 +51,7 @@ jobs:
         with:
           context: backend
           file: backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.backend_metadata.outputs.tags }}
           labels: ${{ steps.backend_metadata.outputs.labels }}
@@ -77,7 +76,7 @@ jobs:
         with:
           context: frontend
           file: frontend/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/arm64
           push: true
           build-args: |
             NEXT_PUBLIC_BASE_PATH=/institute
@@ -106,7 +105,7 @@ jobs:
         with:
           context: infrastructure/scripts
           file: infrastructure/scripts/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.backup_metadata.outputs.tags }}
           labels: ${{ steps.backup_metadata.outputs.labels }}
