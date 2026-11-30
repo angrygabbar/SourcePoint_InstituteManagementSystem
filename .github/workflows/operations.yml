@@ -1,0 +1,93 @@
+name: Institute Management operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Select application services to operate
+        required: true
+        type: choice
+        options:
+          - backend
+          - frontend
+          - worker
+          - backup
+          - all
+      action:
+        description: Select an operation
+        required: true
+        type: choice
+        options:
+          - status
+          - start
+          - stop
+          - restart
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-institute-production
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Operate selected Institute services
+    runs-on: [self-hosted, institute-management-deploy]
+    environment: production
+    timeout-minutes: 15
+    env:
+      COMPONENT: ${{ inputs.component }}
+      SERVICE_ACTION: ${{ inputs.action }}
+      INSTITUTE_ENV_FILE: /Users/gaurav/Developer/Source-Point/Institute Management System/.env
+    steps:
+      - name: Check out operations scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Run the selected operation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! -r "$INSTITUTE_ENV_FILE" ]]; then
+            echo "Institute production configuration is unavailable." >&2
+            exit 2
+          fi
+          compose=(docker compose --project-name sourcepoint-institute --env-file "$INSTITUTE_ENV_FILE" \
+            -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
+
+          case "$COMPONENT" in
+            backend) services=(backend) ;;
+            frontend) services=(frontend) ;;
+            worker) services=(worker) ;;
+            backup) services=(backup) ;;
+            all) services=(backend frontend worker backup) ;;
+            *) echo "Unsupported component." >&2; exit 2 ;;
+          esac
+
+          case "$SERVICE_ACTION" in
+            status)
+              "${compose[@]}" ps "${services[@]}"
+              ;;
+            start|stop|restart)
+              "${compose[@]}" "$SERVICE_ACTION" "${services[@]}"
+              if [[ "$SERVICE_ACTION" != stop ]]; then
+                for service in "${services[@]}"; do
+                  container="$("${compose[@]}" ps -q "$service")"
+                  for attempt in $(seq 1 36); do
+                    state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' "$container")"
+                    if [[ "$state" == "running|healthy" || "$state" == "running|unconfigured" ]]; then
+                      echo "$service: $state"
+                      break
+                    fi
+                    if (( attempt == 36 )); then
+                      docker logs --tail=100 "$container" >&2
+                      echo "$service did not become ready (state: $state)." >&2
+                      exit 1
+                    fi
+                    sleep 5
+                  done
+                done
+              fi
+              ;;
+            *) echo "Unsupported operation." >&2; exit 2 ;;
+          esac

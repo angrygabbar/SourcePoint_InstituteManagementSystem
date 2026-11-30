@@ -1,0 +1,126 @@
+name: Deploy Institute Management to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Published image tag, such as sha-abc1234
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-institute-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Back up and deploy to the Mac mini
+    runs-on: [self-hosted, institute-management-deploy]
+    environment: production
+    timeout-minutes: 40
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+    steps:
+      - name: Check out deployment code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Prepare and guard existing production instance
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "Invalid image tag." >&2
+            exit 2
+          fi
+
+          export SOURCEPOINT_ENV_FILE="/Users/gaurav/Developer/Source-Point/.env"
+          export INSTITUTE_ENV_FILE="/Users/gaurav/Developer/Source-Point/Institute Management System/.env"
+          ./scripts/prepare_production_environment.sh
+          ./scripts/assert_existing_production_stack.sh
+
+          export INSTITUTE_BACKEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-backend:${IMAGE_TAG}"
+          export INSTITUTE_FRONTEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-frontend:${IMAGE_TAG}"
+          export INSTITUTE_BACKUP_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-backup:${IMAGE_TAG}"
+          compose=(docker compose --project-name sourcepoint-institute --env-file "$INSTITUTE_ENV_FILE" \
+            -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
+          "${compose[@]}" config --quiet
+          "${compose[@]}" pull migrate backend worker frontend backup
+
+          old_backend_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint-institute-backend-1)"
+          old_frontend_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint-institute-frontend-1)"
+          old_backup_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint-institute-backup-1)"
+          deployment_started=0
+          deployment_succeeded=0
+          rollback_application_images() {
+            exit_code=$?
+            trap - EXIT
+            if [[ "$deployment_started" == 1 && "$deployment_succeeded" != 1 ]]; then
+              echo "Deployment did not complete; restoring the previous application images." >&2
+              export INSTITUTE_BACKEND_IMAGE="$old_backend_image"
+              export INSTITUTE_FRONTEND_IMAGE="$old_frontend_image"
+              export INSTITUTE_BACKUP_IMAGE="$old_backup_image"
+              if ! "${compose[@]}" up -d --no-build --no-deps backend frontend worker backup; then
+                echo "Automatic application-image rollback failed. The protected pre-release backup is available." >&2
+              fi
+            fi
+            exit "$exit_code"
+          }
+          trap rollback_application_images EXIT
+
+          export INSTITUTE_BACKUP_CONTAINER="sourcepoint-institute-backup-1"
+          export INSTITUTE_BACKUP_HOST_DIR="${HOME}/.config/sourcepoint/backups/institute"
+          ./scripts/create_protected_backup.sh
+
+          export INSTITUTE_POSTGRES_CONTAINER="sourcepoint-institute-postgres-1"
+          deployment_started=1
+          "${compose[@]}" stop backend worker
+          before_counts="$(./scripts/production_row_counts.sh)"
+          schema_before="$(./scripts/production_schema_version.sh)"
+          printf 'Institute schema before deploy: %s\n%s\n' "$schema_before" "$before_counts"
+          if [[ -z "$schema_before" ]]; then
+            echo "Institute database has no Alembic version; refusing deployment." >&2
+            exit 1
+          fi
+
+          # Apply the published image's Alembic migrations only after the full DB and object backup.
+          "${compose[@]}" run --rm --no-deps migrate
+          after_migration_counts="$(./scripts/production_row_counts.sh)"
+          if [[ "$before_counts" != "$after_migration_counts" ]]; then
+            echo "Institute business-table row counts changed during migration." >&2
+            printf '%s\n%s\n' "$before_counts" "$after_migration_counts" >&2
+            exit 1
+          fi
+
+          # Update only application services; the existing DB, Redis, Silo and their named volumes stay in place.
+          "${compose[@]}" up -d --no-build --no-deps backend frontend worker backup
+
+          for attempt in $(seq 1 48); do
+            backend_state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' sourcepoint-institute-backend-1)"
+            frontend_state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' sourcepoint-institute-frontend-1)"
+            worker_state="$(docker inspect -f '{{.State.Status}}' sourcepoint-institute-worker-1)"
+            backup_state="$(docker inspect -f '{{.State.Status}}' sourcepoint-institute-backup-1)"
+            if [[ "$backend_state" == "running|healthy" && "$frontend_state" == "running|healthy" \
+              && "$worker_state" == "running" && "$backup_state" == "running" ]]; then
+              break
+            fi
+            if (( attempt == 48 )); then
+              docker ps -a --filter label=com.docker.compose.project=sourcepoint-institute >&2
+              docker logs --tail=120 sourcepoint-institute-backend-1 >&2 || true
+              docker logs --tail=120 sourcepoint-institute-frontend-1 >&2 || true
+              docker logs --tail=120 sourcepoint-institute-worker-1 >&2 || true
+              docker logs --tail=120 sourcepoint-institute-backup-1 >&2 || true
+              echo "Institute application services did not become ready." >&2
+              exit 1
+            fi
+            sleep 5
+          done
+
+          ./scripts/assert_existing_production_stack.sh
+          docker exec sourcepoint_app python -c \
+            'import urllib.request; urls=("http://institute-frontend:3000/institute/login", "http://institute-backend:8000/health"); [urllib.request.urlopen(u, timeout=10).close() for u in urls]; print("SourcePoint Institute upstreams are reachable.")'
+          printf 'Institute Management is healthy on %s; existing business row counts are unchanged.\n' "$IMAGE_TAG"
+          deployment_succeeded=1
+          trap - EXIT

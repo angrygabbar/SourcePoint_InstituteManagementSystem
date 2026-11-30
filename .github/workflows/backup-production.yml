@@ -1,0 +1,30 @@
+name: Back up Institute Management production data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-institute-production
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Create encrypted database and object backup
+    runs-on: [self-hosted, institute-management-deploy]
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - name: Check out backup scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Create protected backup copy
+        shell: bash
+        env:
+          INSTITUTE_BACKUP_CONTAINER: sourcepoint-institute-backup-1
+          INSTITUTE_BACKUP_HOST_DIR: /Users/gaurav/.config/sourcepoint/backups/institute
+        run: |
+          set -Eeuo pipefail
+          ./scripts/create_protected_backup.sh

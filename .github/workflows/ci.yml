@@ -1,0 +1,40 @@
+name: Institute Management CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: institute-management-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Validate production images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Validate production Compose configuration
+        run: docker compose --env-file .env.example -f docker-compose.prod.yml config --quiet
+
+      - name: Build backend image
+        run: docker build --file backend/Dockerfile --tag local/institute-backend:ci backend
+
+      - name: Build frontend image
+        run: |
+          docker build --file frontend/Dockerfile --target runner \
+            --build-arg NEXT_PUBLIC_BASE_PATH=/institute \
+            --build-arg NEXT_PUBLIC_API_BASE=/institute-api/api/v1 \
+            --build-arg 'NEXT_PUBLIC_APP_NAME=Institute Management System' \
+            --tag local/institute-frontend:ci frontend
+
+      - name: Build encrypted backup image
+        run: docker build --file infrastructure/scripts/Dockerfile --tag local/institute-backup:ci infrastructure/scripts
