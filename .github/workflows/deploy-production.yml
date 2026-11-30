@@ -34,6 +34,13 @@ jobs:
         run: |
           mkdir -p "$DOCKER_CONFIG"
           chmod 700 "$DOCKER_CONFIG"
+          mkdir -p "$DOCKER_CONFIG/cli-plugins"
+          compose_plugin="$HOME/.docker/cli-plugins/docker-compose"
+          if [[ ! -x "$compose_plugin" ]]; then
+            echo "Docker Compose plugin is unavailable on the Mac mini." >&2
+            exit 1
+          fi
+          ln -s "$compose_plugin" "$DOCKER_CONFIG/cli-plugins/docker-compose"
           printf '{}\n' > "$DOCKER_CONFIG/config.json"
           chmod 600 "$DOCKER_CONFIG/config.json"
 
