@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: sourcepoint-institute-production
@@ -28,25 +27,20 @@ jobs:
       - name: Check out deployment code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Prepare isolated registry credentials
+      - name: Prepare isolated anonymous Docker config
         shell: bash
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/institute-docker-config-${{ github.run_id }}
         run: |
           mkdir -p "$DOCKER_CONFIG"
           chmod 700 "$DOCKER_CONFIG"
-
-      - name: Log in to GitHub Container Registry
-        shell: bash
-        env:
-          DOCKER_CONFIG: ${{ runner.temp }}/institute-docker-config-${{ github.run_id }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          chmod 600 "$DOCKER_CONFIG/config.json"
 
       - name: Prepare and guard existing production instance
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/institute-docker-config-${{ github.run_id }}
         run: |
           set -Eeuo pipefail
           if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
@@ -143,7 +137,7 @@ jobs:
           deployment_succeeded=1
           trap - EXIT
 
-      - name: Remove temporary registry credentials
+      - name: Remove temporary Docker config
         if: always()
         shell: bash
         env:
