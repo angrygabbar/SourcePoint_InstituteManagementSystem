@@ -35,7 +35,7 @@ matrix, backup/restore) is required before production use.
 ## Getting started
 
 1. `cp .env.example .env`, fill secrets (DEPLOYMENT_GUIDE.md §1).
-2. `docker compose up --build` (dev) or `docker compose -f docker-compose.prod.yml --env-file .env up -d --build` (prod).
+2. `docker compose up --build` (development). For production, publish and deploy an image tag with the repository's GitHub Actions workflows; the Mac mini does not build application images.
 3. `docker compose exec backend python -m app.cli create-institute --name … --code … --admin-email … --admin-name …`
 4. Sign in at `http://localhost:8080` (dev) with the printed temporary password.
 5. Follow USER_GUIDE.md → *First-time setup*.

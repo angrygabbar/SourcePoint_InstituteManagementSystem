@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: sourcepoint-institute-production
@@ -23,9 +24,23 @@ jobs:
     timeout-minutes: 40
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
+      DOCKER_CONFIG: ${{ runner.temp }}/institute-docker-config-${{ github.run_id }}
     steps:
       - name: Check out deployment code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Prepare isolated registry credentials
+        shell: bash
+        run: |
+          mkdir -p "$DOCKER_CONFIG"
+          chmod 700 "$DOCKER_CONFIG"
+
+      - name: Log in to private GitHub Container Registry packages
+        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare and guard existing production instance
         shell: bash
@@ -124,3 +139,8 @@ jobs:
           printf 'Institute Management is healthy on %s; existing business row counts are unchanged.\n' "$IMAGE_TAG"
           deployment_succeeded=1
           trap - EXIT
+
+      - name: Remove temporary registry credentials
+        if: always()
+        shell: bash
+        run: rm -rf "$DOCKER_CONFIG"

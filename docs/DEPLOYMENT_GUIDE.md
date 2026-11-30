@@ -34,13 +34,20 @@ For a manual release from the Mac mini, use the same order and the same `sourcep
 Compose project name:
 
 ```bash
-docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file "$INSTITUTE_ENV_FILE" pull migrate backend worker frontend backup
+export IMAGE_TAG=sha-<commit>
+export INSTITUTE_ENV_FILE="/Users/gaurav/Developer/Source-Point/Institute Management System/.env"
+export INSTITUTE_BACKEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-backend:${IMAGE_TAG}"
+export INSTITUTE_FRONTEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-frontend:${IMAGE_TAG}"
+export INSTITUTE_BACKUP_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-backup:${IMAGE_TAG}"
+compose=(docker compose -p sourcepoint-institute --env-file "$INSTITUTE_ENV_FILE" -f docker-compose.prod.yml)
+"${compose[@]}" pull migrate backend worker frontend backup
 INSTITUTE_BACKUP_CONTAINER=sourcepoint-institute-backup-1 \
 INSTITUTE_BACKUP_HOST_DIR="$HOME/.config/sourcepoint/backups/institute" \
   ./scripts/create_protected_backup.sh
+"${compose[@]}" stop backend worker
 INSTITUTE_POSTGRES_CONTAINER=sourcepoint-institute-postgres-1 ./scripts/production_row_counts.sh
-docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file "$INSTITUTE_ENV_FILE" run --rm --no-deps migrate
-docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file "$INSTITUTE_ENV_FILE" up -d --no-build --no-deps backend frontend worker backup
+"${compose[@]}" run --rm --no-deps migrate
+"${compose[@]}" up -d --no-build --no-deps backend frontend worker backup
 ```
 
 The current installation already has production data. Do not run the first-institute command below
@@ -55,7 +62,7 @@ daily schedule after each release.
 Create an institute once in the new database:
 
 ```bash
-docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file .env run --rm backend \
+docker exec -it sourcepoint-institute-backend-1 \
   python -m app.cli create-institute \
   --name "SourcePoint Institute" --code SOURCEPOINT \
   --admin-email admin@example.com --admin-name "Institute Administrator"
@@ -76,17 +83,14 @@ API. HSTS is sent by the backend in production.
 | `GET /health` | backend liveness |
 | `GET /ready` | readiness: database, Redis and object storage reachable |
 
-Logs are JSON on stdout (`docker compose -p sourcepoint-institute -f docker-compose.prod.yml logs -f backend worker`), each request has an ID, and container logs rotate at 20 MB × 5 files.
+Logs are JSON on stdout (`docker logs -f sourcepoint-institute-backend-1` and `docker logs -f sourcepoint-institute-worker-1`), each request has an ID, and container logs rotate at 20 MB × 5 files.
 
 ## Upgrades
 
-The SourcePoint Mac mini workflow builds the module, applies migrations and starts its services.
-For manual upgrades, back up first and then run:
-
-```bash
-infrastructure/scripts/backup-now.sh
-docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file .env up -d --build
-```
+The dedicated repository's GitHub Actions workflow publishes the images and deploys the selected
+commit tag. Mac mini deployments pull images and never build them on the server. For a manual
+upgrade, use the same image tag, backup, stop, migrate, and update sequence shown above. Do not use
+`--build` or recreate the data services.
 
 ## Development stack
 
