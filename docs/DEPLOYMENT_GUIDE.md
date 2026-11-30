@@ -40,14 +40,14 @@ export INSTITUTE_BACKEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-manage
 export INSTITUTE_FRONTEND_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-frontend:${IMAGE_TAG}"
 export INSTITUTE_BACKUP_IMAGE="ghcr.io/angrygabbar/sourcepoint-institute-management-backup:${IMAGE_TAG}"
 compose=(docker compose -p sourcepoint-institute --env-file "$INSTITUTE_ENV_FILE" -f docker-compose.prod.yml)
-"${compose[@]}" pull migrate backend worker frontend backup
+python3 -u ./scripts/stage_production_images.py
 INSTITUTE_BACKUP_CONTAINER=sourcepoint-institute-backup-1 \
 INSTITUTE_BACKUP_HOST_DIR="$HOME/.config/sourcepoint/backups/institute" \
   ./scripts/create_protected_backup.sh
 "${compose[@]}" stop backend worker
 INSTITUTE_POSTGRES_CONTAINER=sourcepoint-institute-postgres-1 ./scripts/production_row_counts.sh
-"${compose[@]}" run --rm --no-deps migrate
-"${compose[@]}" up -d --no-build --no-deps backend frontend worker backup
+"${compose[@]}" run --pull never --rm --no-deps migrate
+"${compose[@]}" up --pull never -d --no-build --no-deps backend frontend worker backup
 ```
 
 The current installation already has production data. Do not run the first-institute command below
@@ -88,9 +88,10 @@ Logs are JSON on stdout (`docker logs -f sourcepoint-institute-backend-1` and `d
 ## Upgrades
 
 The dedicated repository's GitHub Actions workflow publishes the images and deploys the selected
-commit tag. Mac mini deployments pull images and never build them on the server. For a manual
-upgrade, use the same image tag, backup, stop, migrate, and update sequence shown above. Do not use
-`--build` or recreate the data services.
+commit tag. The Mac mini stages public image layers through its host network, loads them into Docker,
+and never builds application images on the server. For a manual upgrade, use the same image tag,
+backup, stop, migrate, and update sequence shown above. Do not use `--build` or recreate the data
+services.
 
 ## Development stack
 

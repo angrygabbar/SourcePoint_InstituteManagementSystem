@@ -66,7 +66,7 @@ jobs:
           compose=(docker compose --project-name sourcepoint-institute --env-file "$INSTITUTE_ENV_FILE" \
             -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
           "${compose[@]}" config --quiet
-          "${compose[@]}" pull migrate backend worker frontend backup
+          python3 -u "$GITHUB_WORKSPACE/scripts/stage_production_images.py"
 
           old_backend_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint-institute-backend-1)"
           old_frontend_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint-institute-frontend-1)"
@@ -81,7 +81,7 @@ jobs:
               export INSTITUTE_BACKEND_IMAGE="$old_backend_image"
               export INSTITUTE_FRONTEND_IMAGE="$old_frontend_image"
               export INSTITUTE_BACKUP_IMAGE="$old_backup_image"
-              if ! "${compose[@]}" up -d --no-build --no-deps backend frontend worker backup; then
+              if ! "${compose[@]}" up --pull never -d --no-build --no-deps backend frontend worker backup; then
                 echo "Automatic application-image rollback failed. The protected pre-release backup is available." >&2
               fi
             fi
@@ -105,7 +105,7 @@ jobs:
           fi
 
           # Apply the published image's Alembic migrations only after the full DB and object backup.
-          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" run --pull never --rm --no-deps migrate
           after_migration_counts="$(./scripts/production_row_counts.sh)"
           if [[ "$before_counts" != "$after_migration_counts" ]]; then
             echo "Institute business-table row counts changed during migration." >&2
@@ -114,7 +114,7 @@ jobs:
           fi
 
           # Update only application services; the existing DB, Redis, Silo and their named volumes stay in place.
-          "${compose[@]}" up -d --no-build --no-deps backend frontend worker backup
+          "${compose[@]}" up --pull never -d --no-build --no-deps backend frontend worker backup
 
           for attempt in $(seq 1 48); do
             backend_state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' sourcepoint-institute-backend-1)"
