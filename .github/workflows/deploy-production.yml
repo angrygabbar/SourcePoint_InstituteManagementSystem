@@ -36,14 +36,14 @@ jobs:
           mkdir -p "$DOCKER_CONFIG"
           chmod 700 "$DOCKER_CONFIG"
 
-      - name: Log in to private GitHub Container Registry packages
-        uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
+      - name: Log in to GitHub Container Registry
+        shell: bash
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/institute-docker-config-${{ github.run_id }}
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Prepare and guard existing production instance
         shell: bash
