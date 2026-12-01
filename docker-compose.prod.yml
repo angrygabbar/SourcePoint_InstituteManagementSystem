@@ -58,7 +58,7 @@ services:
     image: ubuntu/squid:7.2-26.04
     restart: always
     volumes:
-      - /Users/gaurav/.config/newrelic/institute-squid.conf:/etc/squid/squid.conf:ro
+      - ${NEW_RELIC_SQUID_CONFIG_FILE:-/Users/gaurav/.config/newrelic/institute-squid.conf}:/etc/squid/squid.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "squid -k parse >/dev/null 2>&1"]
       interval: 10s
