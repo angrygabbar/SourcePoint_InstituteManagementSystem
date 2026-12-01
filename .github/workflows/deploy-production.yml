@@ -98,7 +98,7 @@ jobs:
 
           export INSTITUTE_POSTGRES_CONTAINER="sourcepoint-institute-postgres-1"
           deployment_started=1
-          "${compose[@]}" up --pull never -d --no-build newrelic-egress-proxy
+          "${compose[@]}" up -d --no-build newrelic-egress-proxy
           "${compose[@]}" stop backend worker
           before_counts="$(./scripts/production_row_counts.sh)"
           schema_before="$(./scripts/production_schema_version.sh)"
