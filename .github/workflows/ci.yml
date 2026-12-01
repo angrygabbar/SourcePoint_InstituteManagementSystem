@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  NEW_RELIC_APM_ENV_FILE: /dev/null
+  NEW_RELIC_SQUID_CONFIG_FILE: /dev/null
+
 concurrency:
   group: institute-management-ci-${{ github.ref }}
   cancel-in-progress: true
