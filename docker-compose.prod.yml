@@ -44,7 +44,31 @@ x-backend-env: &backend-env
   VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
   VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
 
+x-newrelic-environment: &newrelic-environment
+  NEW_RELIC_LOG: stdout
+  NEW_RELIC_LOG_LEVEL: warning
+  NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "false"
+
+x-newrelic-env-file: &newrelic-env-file
+  - ${NEW_RELIC_APM_ENV_FILE:?Set NEW_RELIC_APM_ENV_FILE to the protected New Relic app environment file}
+
 services:
+  newrelic-egress-proxy:
+    image: ubuntu/squid:7.2-26.04
+    restart: always
+    volumes:
+      - /Users/gaurav/.config/newrelic/institute-squid.conf:/etc/squid/squid.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "squid -k parse >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - newrelic_telemetry
+      - newrelic_egress
+
   postgres:
     image: postgres:16.4-alpine
     restart: always
@@ -117,9 +141,12 @@ services:
 
   backend:
     image: ${INSTITUTE_BACKEND_IMAGE:-ghcr.io/angrygabbar/sourcepoint-institute-management-backend:latest}
-    command: ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "${BACKEND_WORKERS:-3}", "-b", "0.0.0.0:8000", "--graceful-timeout", "30", "--timeout", "120", "--forwarded-allow-ips", "*", "--access-logfile", "-"]
+    command: ["newrelic-admin","run-program","gunicorn","app.main:app","-k","uvicorn.workers.UvicornWorker","-w","${BACKEND_WORKERS:-3}","-b","0.0.0.0:8000","--graceful-timeout","30","--timeout","120","--forwarded-allow-ips","*","--access-logfile","-"]
     restart: always
-    environment: *backend-env
+    env_file: *newrelic-env-file
+    environment:
+      <<: [*backend-env, *newrelic-environment]
+      NEW_RELIC_APP_NAME: Institute-Management-API
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -144,20 +171,30 @@ services:
 
   worker:
     image: ${INSTITUTE_BACKEND_IMAGE:-ghcr.io/angrygabbar/sourcepoint-institute-management-backend:latest}
-    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--beat", "--loglevel=INFO", "--concurrency=2", "--schedule=/tmp/celerybeat-schedule"]
+    command: ["newrelic-admin","run-program","celery","-A","app.workers.celery_app:celery_app","worker","--beat","--loglevel=INFO","--concurrency=2","--schedule=/tmp/celerybeat-schedule"]
     restart: always
-    environment: *backend-env
+    env_file: *newrelic-env-file
+    environment:
+      <<: [*backend-env, *newrelic-environment]
+      NEW_RELIC_APP_NAME: Institute-Celery-Worker
+      NEW_RELIC_PROXY_SCHEME: http
+      NEW_RELIC_PROXY_HOST: newrelic-egress-proxy
+      NEW_RELIC_PROXY_PORT: "3128"
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      newrelic-egress-proxy:
         condition: service_healthy
     stop_grace_period: 60s
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 768m }
     logging: *logging
-    networks: [classflow]
+    networks:
+      classflow: {}
+      newrelic_telemetry: {}
 
   frontend:
     image: ${INSTITUTE_FRONTEND_IMAGE:-ghcr.io/angrygabbar/sourcepoint-institute-management-frontend:latest}
@@ -208,6 +245,10 @@ networks:
     internal: true
   sourcepoint_modules:
     external: true
+  newrelic_telemetry:
+    internal: true
+  newrelic_egress:
+    driver: bridge
 
 volumes:
   postgres_data:
