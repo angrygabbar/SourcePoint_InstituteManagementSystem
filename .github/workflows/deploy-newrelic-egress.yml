@@ -1,0 +1,24 @@
+name: Repair Institute New Relic egress
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-institute-production
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, institute-management-deploy]
+    environment: production
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: bash infrastructure/newrelic/deploy-egress.sh

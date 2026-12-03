@@ -57,10 +57,11 @@ services:
   newrelic-egress-proxy:
     image: ubuntu/squid:7.2-26.04
     restart: always
+    entrypoint: ["/usr/sbin/squid-gnutls", "-N", "-f", "/etc/squid/squid.conf"]
     volumes:
       - ${NEW_RELIC_SQUID_CONFIG_FILE:-/Users/gaurav/.config/newrelic/institute-squid.conf}:/etc/squid/squid.conf:ro
     healthcheck:
-      test: ["CMD-SHELL", "squid -k parse >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "grep -qE ':0C38[[:space:]]+[0-9A-Fa-f]+:0000[[:space:]]+0A' /proc/net/tcp /proc/net/tcp6"]
       interval: 10s
       timeout: 5s
       retries: 3
