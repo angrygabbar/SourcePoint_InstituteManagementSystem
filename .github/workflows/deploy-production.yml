@@ -26,6 +26,15 @@ jobs:
       NEW_RELIC_APM_ENV_FILE: /Users/gaurav/.config/newrelic/apm.env
       NEW_RELIC_SQUID_CONFIG_FILE: /Users/gaurav/.config/newrelic/institute-squid.conf
     steps:
+      - name: Respect planned maintenance
+        shell: bash
+        run: |
+          if [[ -e "$HOME/.config/sourcepoint/operations/maintenance/institute.json" ||
+                -e "$HOME/.config/sourcepoint/operations/maintenance/docker.json" ]]; then
+            echo "::error::Institute Management is in planned maintenance. Start it from the Operations Console before changing this workload."
+            exit 1
+          fi
+
       - name: Check out deployment code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
